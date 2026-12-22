@@ -3,7 +3,7 @@ from typing import Union, overload
 from langchain.agents import create_agent
 from langchain.chat_models import BaseChatModel, init_chat_model
 from langchain.messages import HumanMessage
-from langgraph.graph.state import CompiledStateGraph
+from langgraph.graph.state import Command, CompiledStateGraph
 
 from messages import MultiModalHumanMessage 
 
@@ -18,6 +18,10 @@ class FoundationalModel(BaseChatModel):
 
 
 class Agent:
+
+    # Runtime context passed to the agent on every call (e.g. a dataclass
+    # instance matching the agent's context_schema). None if unused.
+    context = None
 
     def __init__(self, agent: Union[str, CompiledStateGraph]):
         self.agt = agent
@@ -46,7 +50,63 @@ class Agent:
 
         response = await self.agt.ainvoke(
                     {"messages": [message.message]},
-                    config = {"configurable": {"thread_id": "1"}}
+                    config = {"configurable": {"thread_id": "1"}},
+                    context=self.context,
                 )
         
+        return response
+
+    def accept(self):
+        response = self.agt.invoke(
+            Command( 
+                resume={"decisions": [{"type": "approve"}]}
+            ), 
+            config={"configurable": {"thread_id": "1"}}, # Same thread ID to resume the paused conversation
+            context=self.context,
+        )
+
+        return response
+
+    def reject(self, message):
+        return self.agt.invoke(
+            Command(        
+                resume={
+                    "decisions": [
+                        {
+                            "type": "reject",
+                            # An explanation of why the request was rejected
+                            "message": message
+                        }
+                    ]
+                }
+            ), 
+            config={"configurable": {"thread_id": "1"}}, # Same thread ID to resume the paused conversation
+            context=self.context,
+            )
+
+    def edit(self, body):
+        """Approve the pending tool call, replacing only its body; keep its name and other args."""
+        config = {"configurable": {"thread_id": "1"}}
+        state = self.agt.get_state(config)
+        if not state.interrupts:
+            raise RuntimeError("There is no pending action to edit.")
+        pending = state.interrupts[0].value["action_requests"][0]
+
+        response = self.agt.invoke(
+            Command(
+                resume={
+                    "decisions": [
+                        {
+                            "type": "edit",
+                            "edited_action": {
+                                "name": pending["name"],
+                                "args": {**pending["args"], "body": body},
+                            },
+                        }
+                    ]
+                }
+            ),
+            config=config, # Same thread ID to resume the paused conversation
+            context=self.context,
+        )
         return response

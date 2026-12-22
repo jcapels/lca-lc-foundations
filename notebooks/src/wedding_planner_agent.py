@@ -148,4 +148,6 @@ class WeddingPlanner(Agent):
                                 tools=[travel_agent_tool_call, venue_agent_tool_call, playlist_agent_tool_call, update_state],
                              )
 
+agent = WeddingPlanner(agent="gpt-5.4-nano").agt
+
         
